@@ -20,7 +20,7 @@ func TestHealthSuccess(t *testing.T) {
 			t.Error("health check should have a deadline")
 		}
 		return nil
-	})
+	}, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 	var body map[string]string
@@ -39,7 +39,7 @@ func TestHealthSuccess(t *testing.T) {
 func TestHealthFailure(t *testing.T) {
 	handler := NewHandler(frontend, func(context.Context) error {
 		return errors.New("internal database credential detail")
-	})
+	}, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 	var body map[string]string
@@ -72,7 +72,7 @@ func TestCORSOrigins(t *testing.T) {
 			handler := NewHandler(frontend, func(context.Context) error {
 				called = true
 				return nil
-			})
+			}, nil)
 			req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
 			if tc.origin != "" {
 				req.Header.Set("Origin", tc.origin)
@@ -108,7 +108,7 @@ func TestPreflight(t *testing.T) {
 			handler := NewHandler(frontend, func(context.Context) error {
 				t.Error("preflight must not check the database")
 				return nil
-			})
+			}, nil)
 			req := httptest.NewRequest(http.MethodOptions, "/api/health", nil)
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Access-Control-Request-Method", tc.method)
@@ -130,7 +130,7 @@ func TestRouteAndMethod(t *testing.T) {
 	handler := NewHandler(frontend, func(context.Context) error {
 		t.Error("invalid route or method reached health handler")
 		return nil
-	})
+	}, nil)
 	for _, tc := range []struct {
 		method, path string
 		status       int

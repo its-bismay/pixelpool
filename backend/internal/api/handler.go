@@ -11,7 +11,7 @@ import (
 
 type HealthCheck func(context.Context) error
 
-func NewHandler(frontendOrigin string, health HealthCheck) http.Handler {
+func NewHandler(frontendOrigin string, health HealthCheck, upload http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -27,6 +27,9 @@ func NewHandler(frontendOrigin string, health HealthCheck) http.Handler {
 			"status": "ok", "database": "ok",
 		})
 	})
+	if upload != nil {
+		mux.Handle("POST /api/batches", upload)
+	}
 	return withCORS(frontendOrigin, mux)
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/its-bismay/pixelpool/backend/internal/api"
 	"github.com/its-bismay/pixelpool/backend/internal/config"
 	"github.com/its-bismay/pixelpool/backend/internal/db"
+	"github.com/its-bismay/pixelpool/backend/internal/storage"
 )
 
 func main() {
@@ -52,10 +53,13 @@ func run(ctx context.Context) error {
 		return errors.New("cannot bind HTTP server; check PORT and any existing server")
 	}
 
+	objectStore := storage.NewR2(cfg.R2AccountID, cfg.R2AccessKeyID, cfg.R2SecretAccessKey, cfg.R2Bucket)
+	uploadHandler := api.NewUploadHandler(db.NewUploadRepository(pool), objectStore, cfg.Workers)
+
 	server := &http.Server{
 		Handler: api.NewHandler(cfg.FrontendOrigin, func(ctx context.Context) error {
 			return db.Health(ctx, pool)
-		}),
+		}, uploadHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
