@@ -13,9 +13,11 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +44,7 @@ func TestLiveBatch100(t *testing.T) {
 	}
 	// Avoid a local server competing for our fixture's queue.
 	probe := &http.Client{Timeout: 2 * time.Second}
-	if resp, err := probe.Get("http://" + cfg.ListenAddress() + "/api/health"); err == nil {
+	if resp, err := probe.Get("http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)) + "/api/health"); err == nil {
 		resp.Body.Close()
 		t.Fatal("stop the normal backend before running this isolated integration test")
 	}

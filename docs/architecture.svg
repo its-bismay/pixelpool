@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="580" viewBox="0 0 1100 580" role="img" aria-labelledby="title desc">
+  <title id="title">PixelPool architecture</title>
+  <desc id="desc">The frontend sends multipart uploads and reads results and SSE from the Go API. The API stores originals in private R2 and queues jobs in Neon. A bounded worker pool reads jobs from Neon, downloads originals and writes JPEG variants to R2, then commits output metadata and final statuses to Neon. The browser uses presigned links to read R2 objects.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#64748b"/></marker>
+    <marker id="arrowStart" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10Z" fill="#64748b"/></marker>
+    <style>text{font-family:Arial,Helvetica,sans-serif;fill:#1e293b}.heading{font-size:20px;font-weight:700}.body{font-size:14px;fill:#475569}.label{font-size:13px;fill:#334155;font-weight:600}.group{font-size:15px;font-weight:700;fill:#475569}.line{fill:none;stroke:#64748b;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#arrow)}.both{marker-start:url(#arrowStart)}</style>
+  </defs>
+  <rect x="1" y="1" width="1098" height="578" rx="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="342" y="34" width="404" height="452" rx="18" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+  <text x="362" y="62" class="group">BACKEND · GO / RENDER</text>
+  <rect x="24" y="180" width="244" height="154" rx="12" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="44" y="211" class="heading">React frontend</text>
+  <text x="44" y="235" class="body">Vite · TypeScript · Vercel</text>
+  <text x="44" y="267" class="body">Batch uploads and results</text>
+  <text x="44" y="289" class="body">Live SSE progress</text>
+  <text x="44" y="311" class="body">Preview and download</text>
+  <rect x="370" y="82" width="345" height="142" rx="12" fill="#fff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="390" y="113" class="heading">Go HTTP API</text>
+  <text x="390" y="142" class="body">Validate and stream multipart files</text>
+  <text x="390" y="164" class="body">Queue only after originals are stored</text>
+  <text x="390" y="186" class="body">Results, cancellation, and signed URLs</text>
+  <text x="390" y="208" class="body">Shared SSE progress hub</text>
+  <rect x="370" y="302" width="345" height="142" rx="12" fill="#fff" stroke="#93c5fd" stroke-width="1.5"/>
+  <text x="390" y="333" class="heading">Bounded Go worker pool</text>
+  <text x="390" y="362" class="body">Claim durable jobs and read originals</text>
+  <text x="390" y="384" class="body">Decode, resize, encode JPEG variants</text>
+  <text x="390" y="406" class="body">Write outputs and commit final metadata</text>
+  <text x="390" y="428" class="body">Recover interrupted processing</text>
+  <rect x="852" y="82" width="224" height="142" rx="12" fill="#fff" stroke="#86efac" stroke-width="1.5"/>
+  <text x="872" y="114" class="heading">Neon PostgreSQL</text>
+  <text x="872" y="143" class="body">Batch and image records</text>
+  <text x="872" y="165" class="body">Durable job queue</text>
+  <text x="872" y="187" class="body">Statuses and output metadata</text>
+  <rect x="852" y="302" width="224" height="142" rx="12" fill="#fff" stroke="#fdba74" stroke-width="1.5"/>
+  <text x="872" y="334" class="heading" style="font-size:18px">Private Cloudflare R2</text>
+  <text x="872" y="363" class="body">Original uploaded images</text>
+  <text x="872" y="385" class="body">Optimized JPEG variants</text>
+  <text x="872" y="407" class="body">Expiring signed object URLs</text>
+  <path d="M268 214H300V153H370" class="line both"/>
+  <text x="282" y="137" class="label">HTTP</text>
+  <path d="M746 153H852" class="line both"/>
+  <text x="799" y="126" text-anchor="middle" class="label">Jobs and</text>
+  <text x="799" y="142" text-anchor="middle" class="label">metadata</text>
+  <path d="M746 373H852" class="line both"/>
+  <text x="799" y="346" text-anchor="middle" class="label">Originals</text>
+  <text x="799" y="362" text-anchor="middle" class="label">and JPEGs</text>
+  <path d="M542 224V302" class="line"/>
+  <text x="555" y="267" class="label">Notify workers</text>
+  <path d="M146 334V526H964V444" class="line" stroke-dasharray="6 5"/>
+  <rect x="419" y="507" width="270" height="34" rx="8" fill="#f8fafc"/>
+  <text x="554" y="529" text-anchor="middle" class="label">Direct signed preview / download</text>
+</svg>

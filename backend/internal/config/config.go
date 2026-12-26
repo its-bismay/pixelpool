@@ -21,13 +21,14 @@ type Config struct {
 	R2SecretAccessKey string
 	R2Bucket          string
 	Port              int
+	BindHost          string
 	FrontendOrigin    string
 	Workers           int
 }
 
 var keys = []string{
 	"DATABASE_URL", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
-	"R2_BUCKET", "PORT", "FRONTEND_ORIGIN", "WORKERS",
+	"R2_BUCKET", "PORT", "FRONTEND_ORIGIN", "WORKERS", "BIND_HOST",
 }
 
 var accountIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
@@ -87,6 +88,11 @@ func Parse(values map[string]string) (Config, error) {
 		return Config{}, errors.New("PORT must be an integer between 1 and 65535")
 	}
 
+	bindHost := valueOrDefault(values["BIND_HOST"], "127.0.0.1")
+	if bindHost != "127.0.0.1" && bindHost != "0.0.0.0" {
+		return Config{}, errors.New("BIND_HOST must be 127.0.0.1 or 0.0.0.0")
+	}
+
 	workers, err := strconv.Atoi(valueOrDefault(values["WORKERS"], "4"))
 	if err != nil || workers < 1 || workers > 100 {
 		return Config{}, errors.New("WORKERS must be an integer between 1 and 100")
@@ -107,14 +113,15 @@ func Parse(values map[string]string) (Config, error) {
 		R2SecretAccessKey: values["R2_SECRET_ACCESS_KEY"],
 		R2Bucket:          values["R2_BUCKET"],
 		Port:              port,
+		BindHost:          bindHost,
 		FrontendOrigin:    origin,
 		Workers:           workers,
 	}, nil
 }
 
-// ListenAddress is intentionally loopback-only because the demo has no auth.
+// ListenAddress defaults to loopback. Public deployment requires explicit BIND_HOST.
 func (c Config) ListenAddress() string {
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port))
+	return net.JoinHostPort(valueOrDefault(c.BindHost, "127.0.0.1"), strconv.Itoa(c.Port))
 }
 
 func valueOrDefault(value, fallback string) string {

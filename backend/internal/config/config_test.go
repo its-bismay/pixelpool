@@ -33,11 +33,12 @@ func TestParseDefaults(t *testing.T) {
 func TestParseCustomConfig(t *testing.T) {
 	values := validValues()
 	values["PORT"] = "9000"
+	values["BIND_HOST"] = "0.0.0.0"
 	values["WORKERS"] = "8"
 	values["FRONTEND_ORIGIN"] = "https://app.example.invalid"
 	cfg, err := Parse(values)
 	if err != nil || cfg.Port != 9000 || cfg.Workers != 8 ||
-		cfg.FrontendOrigin != values["FRONTEND_ORIGIN"] || cfg.R2Bucket != values["R2_BUCKET"] {
+		cfg.FrontendOrigin != values["FRONTEND_ORIGIN"] || cfg.R2Bucket != values["R2_BUCKET"] || cfg.ListenAddress() != "0.0.0.0:9000" {
 		t.Fatal("custom configuration was not loaded")
 	}
 }
@@ -57,6 +58,7 @@ func TestParseInvalidValues(t *testing.T) {
 		{"missing secret key", "R2_SECRET_ACCESS_KEY", "  "},
 		{"missing bucket", "R2_BUCKET", ""},
 		{"bad port", "PORT", "abc"},
+		{"bad bind host", "BIND_HOST", "example.invalid"},
 		{"zero port", "PORT", "0"},
 		{"port too large", "PORT", "65536"},
 		{"negative workers", "WORKERS", "-1"},
@@ -104,8 +106,9 @@ func TestLoadEnvPrecedence(t *testing.T) {
 		t.Fatal("could not create fixture")
 	}
 	t.Setenv("PORT", "9000")
+	t.Setenv("BIND_HOST", "0.0.0.0")
 	cfg, err := Load(path)
-	if err != nil || cfg.Port != 9000 || cfg.Workers != 2 || cfg.DatabaseURL != values["DATABASE_URL"] {
+	if err != nil || cfg.Port != 9000 || cfg.Workers != 2 || cfg.DatabaseURL != values["DATABASE_URL"] || cfg.ListenAddress() != "0.0.0.0:9000" {
 		t.Fatal("environment should override file values")
 	}
 }
