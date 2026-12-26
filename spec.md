@@ -134,6 +134,8 @@ SSE subscribers share one database polling loop per active batch (one-second int
 - Results grid with download links and per-image errors
 - Cancel button
 
+The React TypeScript frontend uses Vite, Tailwind CSS v4 and shadcn preset `b3G1WYC2fA`. The homepage introduces the workflow; the workspace at `/#/workspace` accepts files with client-side byte, type, header and megapixel checks, displays upload progress, then follows SSE with GET polling as a fallback. Batch IDs are retained in the URL so refreshing the page resumes the same batch. Results include per-image status, error details, size selection, preview and download links; expired links can be refreshed. The frontend runs on localhost:5173 and uses its own public `VITE_API_BASE_URL` setting.
+
 ## 8. Benchmark
 
 `cmd/bench` processes the same local folder of 100 images **in memory** (no network or database) with 1, 4 and 8 workers.
