@@ -90,11 +90,13 @@ frontend/
 
 ## 4. Database
 
-- `batches`: id (uuid), status, total, done, failed, workers, processing_ms, created_at
-- `images`: id (uuid), batch_id (FK, indexed), original_name, original_key, status, error, created_at
+- `batches`: id (uuid), status, total, done, failed, workers, processing_ms, processing_started_at, created_at
+- `images`: id (uuid), batch_id (FK, indexed), original_name, original_key, status, error, cleanup_pending, created_at
 - `outputs`: id, image_id (FK), width, r2_key, size_bytes
 
 Statuses: `uploading`, `queued`, `processing`, `done`, `failed`, `cancelled`.
+
+Batch processing time measures wall-clock milliseconds from the first claim through completion or cancellation, including restart downtime. A batch finishes as `failed` if any image failed, after all remaining images finish. Cancellation retains completed images and marks the remaining images cancelled. The `cleanup_pending` flag keeps partial output cleanup recoverable after a crash.
 
 ## 5. API
 
@@ -110,7 +112,7 @@ Stream uploads to R2 instead of holding the whole batch in memory. Generate R2 k
 
 ## 6. Concurrency requirements
 
-- One shared pool of `WORKERS` goroutines reads jobs from a buffered channel.
+- One shared pool of `WORKERS` goroutines (1–100, default 4) reads jobs from a buffered channel. The demo runs one backend instance per database; the durable queue is polled as a fallback to non-blocking in-process notifications.
 - `context.Context` handles cancellation and per-image timeouts (60 s).
 - `sync.WaitGroup` for graceful shutdown.
 - One failed or panicking image must not stop the batch.

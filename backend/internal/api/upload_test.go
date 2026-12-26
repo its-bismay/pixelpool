@@ -138,7 +138,7 @@ func (s *fakeUploadStore) Delete(_ context.Context, key string) error {
 func testUploadHandler() (http.Handler, *fakeUploadRepo, *fakeUploadStore) {
 	repo := &fakeUploadRepo{}
 	store := &fakeUploadStore{objects: make(map[string]savedObject)}
-	return NewHandler(frontend, func(context.Context) error { return nil }, NewUploadHandler(repo, store, 4)), repo, store
+	return NewHandler(frontend, func(context.Context) error { return nil }, BatchHandlers{Upload: NewUploadHandler(repo, store, 4, nil)}), repo, store
 }
 
 type inputPart struct {

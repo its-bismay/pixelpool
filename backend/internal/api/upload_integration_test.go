@@ -103,7 +103,7 @@ func TestLiveUploadAPI(t *testing.T) {
 
 	server := httptest.NewServer(NewHandler(cfg.FrontendOrigin, func(ctx context.Context) error {
 		return db.Health(ctx, pool)
-	}, NewUploadHandler(repo, r2, cfg.Workers)))
+	}, BatchHandlers{Upload: NewUploadHandler(repo, r2, cfg.Workers, nil)}))
 	defer server.Close()
 	client := &http.Client{Timeout: 90 * time.Second}
 

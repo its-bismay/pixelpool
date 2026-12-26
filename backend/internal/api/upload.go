@@ -43,6 +43,7 @@ type UploadHandler struct {
 	repo    UploadRepository
 	store   UploadStore
 	workers int
+	notify  func()
 }
 
 type UploadResponse struct {
@@ -56,8 +57,8 @@ type uploadError struct {
 	message string
 }
 
-func NewUploadHandler(repo UploadRepository, store UploadStore, workers int) *UploadHandler {
-	return &UploadHandler{repo: repo, store: store, workers: workers}
+func NewUploadHandler(repo UploadRepository, store UploadStore, workers int, notify func()) *UploadHandler {
+	return &UploadHandler{repo: repo, store: store, workers: workers, notify: notify}
 }
 
 func (h *UploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +125,9 @@ func (h *UploadHandler) ingest(ctx context.Context, reader *multipart.Reader) (U
 		return UploadResponse{}, databaseError(ctx)
 	}
 	queued = true
+	if h.notify != nil {
+		h.notify()
+	}
 	return UploadResponse{BatchID: batchID, Status: "queued", Total: total}, nil
 }
 
@@ -217,6 +221,11 @@ func (h *UploadHandler) cleanup(batchID string) {
 	// batch first so ambiguous queue commits cannot cause data loss.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	h.CleanupInterrupted(ctx, batchID)
+}
+
+// CleanupInterrupted can also be called at startup, before accepting uploads.
+func (h *UploadHandler) CleanupInterrupted(ctx context.Context, batchID string) {
 	keys, claimed, err := h.repo.AbortUpload(ctx, batchID)
 	if err != nil {
 		log.Printf("upload cleanup could not be claimed for batch %s", batchID)

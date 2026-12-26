@@ -61,6 +61,7 @@ func TestParseInvalidValues(t *testing.T) {
 		{"port too large", "PORT", "65536"},
 		{"negative workers", "WORKERS", "-1"},
 		{"zero workers", "WORKERS", "0"},
+		{"too many workers", "WORKERS", "101"},
 		{"bad workers", "WORKERS", "abc"},
 		{"wildcard origin", "FRONTEND_ORIGIN", "*"},
 		{"origin with path", "FRONTEND_ORIGIN", "http://localhost:5173/path"},

@@ -15,6 +15,7 @@ import (
 	"github.com/its-bismay/pixelpool/backend/internal/config"
 	"github.com/its-bismay/pixelpool/backend/internal/db"
 	"github.com/its-bismay/pixelpool/backend/internal/storage"
+	"github.com/its-bismay/pixelpool/backend/internal/worker"
 )
 
 func main() {
@@ -53,13 +54,47 @@ func run(ctx context.Context) error {
 		return errors.New("cannot bind HTTP server; check PORT and any existing server")
 	}
 
+	defer listener.Close()
+
 	objectStore := storage.NewR2(cfg.R2AccountID, cfg.R2AccessKeyID, cfg.R2SecretAccessKey, cfg.R2Bucket)
-	uploadHandler := api.NewUploadHandler(db.NewUploadRepository(pool), objectStore, cfg.Workers)
+	uploadRepo := db.NewUploadRepository(pool)
+	processingRepo := db.NewProcessingRepository(pool)
+
+	recoverCtx, cancelRecovery := context.WithTimeout(ctx, 60*time.Second)
+	err = processingRepo.Recover(recoverCtx)
+	cancelRecovery()
+	if err != nil {
+		return err
+	}
+	// Finish abandoned upload cleanup before accepting new requests. Rows
+	// remain recoverable if storage or database cleanup is temporarily down.
+	cleanupCtx, cancelCleanup := context.WithTimeout(ctx, 60*time.Second)
+	interrupted, err := uploadRepo.InterruptedUploads(cleanupCtx)
+	if err != nil {
+		log.Print("could not list interrupted uploads; retained for later recovery")
+	} else {
+		cleaner := api.NewUploadHandler(uploadRepo, objectStore, cfg.Workers, nil)
+		for _, id := range interrupted {
+			if cleanupCtx.Err() != nil {
+				break
+			}
+			cleaner.CleanupInterrupted(cleanupCtx, id)
+		}
+	}
+	cancelCleanup()
+
+	workers, err := worker.Start(ctx, processingRepo, objectStore, worker.Options{Workers: cfg.Workers})
+	if err != nil {
+		return err
+	}
+	defer workers.Stop()
+	log.Printf("started %s", workers)
+	uploadHandler := api.NewUploadHandler(uploadRepo, objectStore, cfg.Workers, workers.Notify)
 
 	server := &http.Server{
 		Handler: api.NewHandler(cfg.FrontendOrigin, func(ctx context.Context) error {
 			return db.Health(ctx, pool)
-		}, uploadHandler),
+		}, api.BatchHandlers{Upload: uploadHandler, Cancel: api.NewCancelHandler(workers)}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,

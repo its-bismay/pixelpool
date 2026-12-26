@@ -11,7 +11,12 @@ import (
 
 type HealthCheck func(context.Context) error
 
-func NewHandler(frontendOrigin string, health HealthCheck, upload http.Handler) http.Handler {
+type BatchHandlers struct {
+	Upload http.Handler
+	Cancel http.Handler
+}
+
+func NewHandler(frontendOrigin string, health HealthCheck, routes BatchHandlers) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -27,8 +32,11 @@ func NewHandler(frontendOrigin string, health HealthCheck, upload http.Handler) 
 			"status": "ok", "database": "ok",
 		})
 	})
-	if upload != nil {
-		mux.Handle("POST /api/batches", upload)
+	if routes.Upload != nil {
+		mux.Handle("POST /api/batches", routes.Upload)
+	}
+	if routes.Cancel != nil {
+		mux.Handle("POST /api/batches/{id}/cancel", routes.Cancel)
 	}
 	return withCORS(frontendOrigin, mux)
 }

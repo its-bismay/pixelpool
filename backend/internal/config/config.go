@@ -88,8 +88,8 @@ func Parse(values map[string]string) (Config, error) {
 	}
 
 	workers, err := strconv.Atoi(valueOrDefault(values["WORKERS"], "4"))
-	if err != nil || workers < 1 {
-		return Config{}, errors.New("WORKERS must be a positive integer")
+	if err != nil || workers < 1 || workers > 100 {
+		return Config{}, errors.New("WORKERS must be an integer between 1 and 100")
 	}
 
 	origin := valueOrDefault(values["FRONTEND_ORIGIN"], "http://localhost:5173")

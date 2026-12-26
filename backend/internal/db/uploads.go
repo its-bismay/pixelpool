@@ -104,13 +104,36 @@ func (r *UploadRepository) AbortUpload(ctx context.Context, batchID string) ([]s
 	if err != nil {
 		return nil, false, errors.New("cannot claim uploading batch for cleanup")
 	}
+	var rows pgx.Rows
 	if result.RowsAffected() == 0 {
-		return nil, false, nil
+		// An earlier abort may have committed before a crash or failed delete.
+		// Only the upload-abort sentinel qualifies; regular failed processing
+		// batches must never be treated as abandoned uploads.
+		var eligible bool
+		err := tx.QueryRow(ctx, `
+			SELECT status='failed' AND done=0 AND NOT EXISTS (
+				SELECT 1 FROM images WHERE batch_id=$1 AND error IS DISTINCT FROM $2
+			) FROM batches WHERE id=$1 FOR UPDATE
+		`, batchID, abortedUploadError).Scan(&eligible)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, errors.New("cannot check interrupted upload")
+		}
+		if !eligible {
+			return nil, false, nil
+		}
+		rows, err = tx.Query(ctx, "SELECT original_key FROM images WHERE batch_id=$1", batchID)
+		if err != nil {
+			return nil, false, errors.New("cannot read interrupted upload keys")
+		}
+	} else {
+		rows, err = tx.Query(ctx, `
+			UPDATE images SET status = 'failed', error = $2
+			WHERE batch_id = $1 RETURNING original_key
+		`, batchID, abortedUploadError)
 	}
-	rows, err := tx.Query(ctx, `
-		UPDATE images SET status = 'failed', error = $2
-		WHERE batch_id = $1 RETURNING original_key
-	`, batchID, abortedUploadError)
 	if err != nil {
 		return nil, false, errors.New("cannot claim uploading images for cleanup")
 	}
@@ -131,6 +154,34 @@ func (r *UploadRepository) AbortUpload(ctx context.Context, batchID string) ([]s
 		return nil, false, errors.New("cannot commit upload cleanup claim")
 	}
 	return keys, true, nil
+}
+
+// InterruptedUploads identifies uploads whose process stopped before queueing
+// or whose first attempt at object cleanup was incomplete.
+func (r *UploadRepository) InterruptedUploads(ctx context.Context) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id::text FROM batches WHERE status='uploading' OR (
+			status='failed' AND done=0 AND NOT EXISTS (
+				SELECT 1 FROM images WHERE batch_id=batches.id AND error IS DISTINCT FROM $1
+			)
+		) ORDER BY created_at
+	`, abortedUploadError)
+	if err != nil {
+		return nil, errors.New("cannot list interrupted uploads")
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, errors.New("cannot read interrupted uploads")
+		}
+		ids = append(ids, id)
+	}
+	if rows.Err() != nil {
+		return nil, errors.New("cannot read interrupted uploads")
+	}
+	return ids, nil
 }
 
 // DeleteAbortedUpload removes metadata only once every recorded R2 object has
