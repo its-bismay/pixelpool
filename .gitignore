@@ -1,0 +1,22 @@
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Go build artifacts
+/backend/bin/
+/backend/coverage.out
+/backend/coverage.html
+*.test
+
+# Node.js build artifacts
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Local editor and OS files
+.DS_Store
+.idea/
+.vscode/
