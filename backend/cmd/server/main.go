@@ -14,6 +14,7 @@ import (
 	"github.com/its-bismay/pixelpool/backend/internal/api"
 	"github.com/its-bismay/pixelpool/backend/internal/config"
 	"github.com/its-bismay/pixelpool/backend/internal/db"
+	"github.com/its-bismay/pixelpool/backend/internal/progress"
 	"github.com/its-bismay/pixelpool/backend/internal/storage"
 	"github.com/its-bismay/pixelpool/backend/internal/worker"
 )
@@ -90,11 +91,19 @@ func run(ctx context.Context) error {
 	defer workers.Stop()
 	log.Printf("started %s", workers)
 	uploadHandler := api.NewUploadHandler(uploadRepo, objectStore, cfg.Workers, workers.Notify)
+	resultsRepo := db.NewResultsRepository(pool)
+	progressHub := progress.NewHub(ctx, resultsRepo, time.Second)
+	defer progressHub.Stop()
 
 	server := &http.Server{
 		Handler: api.NewHandler(cfg.FrontendOrigin, func(ctx context.Context) error {
 			return db.Health(ctx, pool)
-		}, api.BatchHandlers{Upload: uploadHandler, Cancel: api.NewCancelHandler(workers)}),
+		}, api.BatchHandlers{
+			Upload: uploadHandler, Cancel: api.NewCancelHandler(workers),
+			Results: api.NewResultsHandler(resultsRepo, objectStore),
+			Events:  api.NewEventsHandler(progressHub, api.SSEOptions{}),
+		}),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,

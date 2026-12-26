@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -150,5 +151,22 @@ func TestInvalidStorageInputs(t *testing.T) {
 	cancel()
 	if err := store.Put(ctx, "key", bytes.NewReader([]byte("a")), 1, "image/png"); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled put did not return context error")
+	}
+}
+
+func TestPresignedDownloadDisposition(t *testing.T) {
+	store := newR2("http://127.0.0.1:1", "fake-access", "fake-secret", "bucket", &http.Client{})
+	signed, err := store.PresignDownload(context.Background(), "key", "写真-320.jpg", 10*time.Minute)
+	if err != nil {
+		t.Fatal("could not sign attachment URL")
+	}
+	parsed, err := url.Parse(signed)
+	if err != nil {
+		t.Fatal("invalid signed URL")
+	}
+	query := parsed.Query()
+	kind, params, err := mime.ParseMediaType(query.Get("response-content-disposition"))
+	if err != nil || kind != "attachment" || params["filename"] != "写真-320.jpg" || query.Get("X-Amz-Expires") != "600" || query.Get("X-Amz-Signature") == "" {
+		t.Fatal("invalid signed disposition or expiry")
 	}
 }

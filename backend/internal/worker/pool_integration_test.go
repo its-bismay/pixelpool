@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +25,7 @@ import (
 	"github.com/its-bismay/pixelpool/backend/internal/config"
 	"github.com/its-bismay/pixelpool/backend/internal/db"
 	"github.com/its-bismay/pixelpool/backend/internal/imaging"
+	"github.com/its-bismay/pixelpool/backend/internal/progress"
 	"github.com/its-bismay/pixelpool/backend/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -187,6 +190,63 @@ func TestLiveWorkerR2AndNeon(t *testing.T) {
 	t.Run("shutdown restart and real resizing", func(t *testing.T) {
 		batchID := upload(map[string][]byte{"large.png": makePNG(800, 450), "small.png": makePNG(100, 50)})
 		repo := fixtureRepository{ProcessingRepository: processRepo, pool: pool, batchID: batchID}
+		resultsRepo := db.NewResultsRepository(pool)
+		hub := progress.NewHub(ctx, resultsRepo, 200*time.Millisecond)
+		defer hub.Stop()
+		server := httptest.NewServer(api.NewHandler(cfg.FrontendOrigin, nil, api.BatchHandlers{
+			Events:  api.NewEventsHandler(hub, api.SSEOptions{}),
+			Results: api.NewResultsHandler(resultsRepo, store),
+		}))
+		defer server.Close()
+		client := &http.Client{Timeout: 110 * time.Second}
+		readResults := func() api.BatchResult {
+			t.Helper()
+			resp, err := client.Get(server.URL + "/api/batches/" + batchID)
+			if err != nil {
+				t.Fatal("live results request failed")
+			}
+			defer resp.Body.Close()
+			var result api.BatchResult
+			if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&result) != nil {
+				t.Fatalf("live results HTTP %d", resp.StatusCode)
+			}
+			return result
+		}
+		initial := readResults()
+		if initial.Status != "queued" || initial.Queued != 2 || initial.Processed != 0 || len(initial.Images) != 2 {
+			t.Fatal("incorrect queued result snapshot")
+		}
+		for _, img := range initial.Images {
+			if img.Status != "queued" || img.Outputs == nil || len(img.Outputs) != 0 {
+				t.Fatal("queued image exposed outputs")
+			}
+		}
+		stream, err := client.Get(server.URL + "/api/batches/" + batchID + "/events")
+		if err != nil {
+			t.Fatal("live SSE connection failed")
+		}
+		defer stream.Body.Close()
+		if stream.StatusCode != 200 || !strings.HasPrefix(stream.Header.Get("Content-Type"), "text/event-stream") {
+			t.Fatal("live SSE headers incorrect")
+		}
+		scanner := bufio.NewScanner(stream.Body)
+		nextProgress := func() db.BatchProgress {
+			t.Helper()
+			for scanner.Scan() {
+				if data, ok := strings.CutPrefix(scanner.Text(), "data: "); ok {
+					var state db.BatchProgress
+					if json.Unmarshal([]byte(data), &state) != nil || state.BatchID != batchID {
+						t.Fatal("invalid live progress snapshot")
+					}
+					return state
+				}
+			}
+			t.Fatal("live SSE stream ended unexpectedly")
+			return db.BatchProgress{}
+		}
+		if state := nextProgress(); state.Status != "queued" || state.Queued != 2 {
+			t.Fatal("incorrect initial live event")
+		}
 		started := make(chan struct{}, 2)
 		firstPool, err := Start(ctx, repo, store, Options{Workers: 2, PollInterval: 100 * time.Millisecond, Process: func(ctx context.Context, _ io.Reader) ([]imaging.Output, error) {
 			started <- struct{}{}
@@ -202,6 +262,15 @@ func TestLiveWorkerR2AndNeon(t *testing.T) {
 			case <-started:
 			case <-time.After(20 * time.Second):
 				t.Fatal("live image was not claimed")
+			}
+		}
+		for {
+			state := nextProgress()
+			if state.Status == "processing" && state.Processing == 2 {
+				if state.Processed != 0 || state.ProcessingStartedAt == nil {
+					t.Fatal("incorrect processing event")
+				}
+				break
 			}
 		}
 		firstPool.Stop()
@@ -266,7 +335,72 @@ func TestLiveWorkerR2AndNeon(t *testing.T) {
 				t.Fatal("live output has incorrect JPEG dimensions")
 			}
 		}
-		t.Log("2 interrupted live jobs requeued on shutdown; restart completed 2 images and 4 real R2 JPEGs")
+		for {
+			state := nextProgress()
+			if state.Terminal {
+				if state.Status != "done" || state.Done != 2 || state.Processed != 2 || state.ProgressPercent != 100 || state.Queued != 0 || state.Processing != 0 || state.ProcessingMS <= 0 {
+					t.Fatal("incorrect terminal progress event")
+				}
+				break
+			}
+		}
+		for scanner.Scan() {
+			if strings.HasPrefix(scanner.Text(), "data: ") {
+				t.Fatal("unexpected event after terminal snapshot")
+			}
+		}
+		if scanner.Err() != nil {
+			t.Fatal("terminal stream did not close cleanly")
+		}
+		final := readResults()
+		if final.Status != "done" || !final.Terminal || len(final.Images) != 2 {
+			t.Fatal("invalid terminal batch response")
+		}
+		count := 0
+		for _, img := range final.Images {
+			if img.Status != "done" || img.Error != nil {
+				t.Fatal("incorrect completed image result")
+			}
+			for _, output := range img.Outputs {
+				count++
+				if output.Width <= 0 || output.SizeBytes <= 0 || time.Until(output.ExpiresAt) < 8*time.Minute {
+					t.Fatal("invalid output metadata")
+				}
+				for _, attachment := range []bool{false, true} {
+					url := output.PreviewURL
+					if attachment {
+						url = output.DownloadURL
+					}
+					req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+					if err != nil {
+						t.Fatal("invalid signed URL")
+					}
+					resp, err := client.Do(req)
+					if err != nil {
+						t.Fatal("live signed GET failed")
+					}
+					data, err := io.ReadAll(io.LimitReader(resp.Body, output.SizeBytes+1))
+					resp.Body.Close()
+					if err != nil || resp.StatusCode != 200 || int64(len(data)) != output.SizeBytes {
+						t.Fatalf("live signed GET HTTP %d or size mismatch", resp.StatusCode)
+					}
+					decoded, err := jpeg.Decode(bytes.NewReader(data))
+					if err != nil || decoded.Bounds().Dx() != output.Width {
+						t.Fatal("signed JPEG width mismatch")
+					}
+					if attachment {
+						kind, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+						if err != nil || kind != "attachment" || params["filename"] != output.Filename {
+							t.Fatal("R2 download response did not provide requested attachment filename")
+						}
+					}
+				}
+			}
+		}
+		if count != 4 {
+			t.Fatal("incorrect number of signed result outputs")
+		}
+		t.Log("2 interrupted live jobs requeued; restart completed 2 images and 4 JPEGs; SSE and all 8 signed preview/download requests verified")
 	})
 
 	t.Run("live cancel endpoint", func(t *testing.T) {

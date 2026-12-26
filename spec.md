@@ -82,7 +82,7 @@ A user uploads a batch of images. The Go server resizes and compresses them with
 ```
 backend/
   cmd/server/  cmd/checkkeys/  cmd/bench/
-  internal/{config,api,db,storage,imaging,worker}/
+  internal/{config,api,db,storage,imaging,worker,progress}/
   migrations/
 frontend/
   src/{api,components,pages}/
@@ -109,6 +109,12 @@ Batch processing time measures wall-clock milliseconds from the first claim thro
 | GET | `/api/health` | Health check |
 
 Stream uploads to R2 instead of holding the whole batch in memory. Generate R2 keys from ids, never from user filenames. Allow CORS only from `FRONTEND_ORIGIN`.
+
+**Results:** `GET /api/batches/{id}` returns batch status, counters (`total`, `done`, `failed`, `cancelled`, `queued`, `processing`, `uploading`), worker count, processing time, `processed`, `progress_percent`, `terminal`, and an `images` array. Each image includes its original name, status, error (if any), and an `outputs` array. Only completed images expose output metadata (id, width, size in bytes, filename) and signed `preview_url` / `download_url` links with `expires_at`. Links expire after ten minutes; request results again for fresh links. The R2 bucket stays private.
+
+**Progress:** `GET /api/batches/{id}/events` sends an immediate named `progress` SSE event and subsequent full counter snapshots, without image output links. `processed = done + failed`; the percentage excludes cancelled images and uses integer floor rounding. A completed, failed or cancelled batch has `terminal: true`; the final event closes the stream. Clients should close their EventSource on a terminal event and fetch results. Reconnects get a current snapshot rather than historical event replay. Idle streams send heartbeat comments every 15 seconds. A temporary read failure sends an `unavailable` event and closes the stream for reconnect.
+
+SSE subscribers share one database polling loop per active batch (one-second interval). Each subscriber has a one-snapshot buffer: newer snapshots replace obsolete ones, and slow subscribers cannot block workers. Per-write deadlines bound stalled HTTP writes.
 
 ## 6. Concurrency requirements
 

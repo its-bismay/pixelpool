@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"time"
 
@@ -109,13 +110,31 @@ func (r *R2) Delete(ctx context.Context, key string) error {
 
 // PresignGet generates a temporary download URL without exposing the secret key.
 func (r *R2) PresignGet(ctx context.Context, key string, expires time.Duration) (string, error) {
+	return r.presign(ctx, key, "", expires)
+}
+
+// PresignDownload signs a GET with an attachment disposition. Preview URLs
+// continue to use PresignGet, and the bucket remains private.
+func (r *R2) PresignDownload(ctx context.Context, key, filename string, expires time.Duration) (string, error) {
+	if filename == "" {
+		return "", ErrPresign
+	}
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+	if disposition == "" {
+		return "", ErrPresign
+	}
+	return r.presign(ctx, key, disposition, expires)
+}
+
+func (r *R2) presign(ctx context.Context, key, disposition string, expires time.Duration) (string, error) {
 	if key == "" || expires < time.Second || expires > 7*24*time.Hour {
 		return "", ErrPresign
 	}
-	signed, err := r.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(r.bucket),
-		Key:    aws.String(key),
-	}, func(o *s3.PresignOptions) {
+	input := &s3.GetObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)}
+	if disposition != "" {
+		input.ResponseContentDisposition = aws.String(disposition)
+	}
+	signed, err := r.presigner.PresignGetObject(ctx, input, func(o *s3.PresignOptions) {
 		o.Expires = expires
 	})
 	if err != nil {

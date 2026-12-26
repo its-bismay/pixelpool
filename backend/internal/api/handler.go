@@ -12,8 +12,10 @@ import (
 type HealthCheck func(context.Context) error
 
 type BatchHandlers struct {
-	Upload http.Handler
-	Cancel http.Handler
+	Upload  http.Handler
+	Cancel  http.Handler
+	Results http.Handler
+	Events  http.Handler
 }
 
 func NewHandler(frontendOrigin string, health HealthCheck, routes BatchHandlers) http.Handler {
@@ -37,6 +39,12 @@ func NewHandler(frontendOrigin string, health HealthCheck, routes BatchHandlers)
 	}
 	if routes.Cancel != nil {
 		mux.Handle("POST /api/batches/{id}/cancel", routes.Cancel)
+	}
+	if routes.Results != nil {
+		mux.Handle("GET /api/batches/{id}", routes.Results)
+	}
+	if routes.Events != nil {
+		mux.Handle("GET /api/batches/{id}/events", routes.Events)
 	}
 	return withCORS(frontendOrigin, mux)
 }

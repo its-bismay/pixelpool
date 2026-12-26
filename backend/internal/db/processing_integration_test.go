@@ -160,7 +160,34 @@ func TestLiveProcessingTransitions(t *testing.T) {
 	if _, err := repo.CancelBatch(ctx, newID()); !errors.Is(err, ErrBatchNotFound) {
 		t.Fatal("unknown batch was not detected")
 	}
-	t.Log("cancellation preserves completed counters and prevents late writes")
+	results := NewResultsRepository(pool)
+	snapshot, err := results.GetBatch(ctx, batch)
+	if err != nil || snapshot.Progress.Status != "cancelled" || !snapshot.Progress.Terminal || snapshot.Progress.Done != 1 || snapshot.Progress.Failed != 1 || snapshot.Progress.Cancelled != 1 || snapshot.Progress.Processed != 2 || snapshot.Progress.ProgressPercent != 66 || len(snapshot.Images) != 3 {
+		t.Fatal("cancelled batch result counters incorrect")
+	}
+	for _, image := range snapshot.Images {
+		switch image.Status {
+		case "done":
+			if len(image.Outputs) != 1 {
+				t.Fatal("completed output missing")
+			}
+		case "failed":
+			if image.Error == nil || *image.Error != "test failure" || len(image.Outputs) != 0 {
+				t.Fatal("failed result incorrect")
+			}
+		case "cancelled":
+			if len(image.Outputs) != 0 {
+				t.Fatal("cancelled output exposed")
+			}
+		default:
+			t.Fatal("unexpected image state")
+		}
+	}
+	progress, err := results.GetProgress(ctx, batch)
+	if err != nil || progress.Status != snapshot.Progress.Status || progress.Processed != 2 || progress.ProcessingMS != snapshot.Progress.ProcessingMS {
+		t.Fatal("progress and results disagree")
+	}
+	t.Log("cancellation preserves completed counters, prevents late writes and exposes consistent results")
 
 	// Verify recovery of upload-cleanup metadata left by a previous process.
 	abandoned := newID()
@@ -174,6 +201,10 @@ func TestLiveProcessingTransitions(t *testing.T) {
 			t.Error("abandoned fixture cleanup failed")
 		}
 	})
+	empty, err := results.GetBatch(ctx, abandoned)
+	if err != nil || empty.Progress.Status != "uploading" || len(empty.Images) != 0 || empty.Images == nil {
+		t.Fatal("empty uploading batch snapshot invalid")
+	}
 	key := "phase4-fixture/" + abandoned + "/original"
 	if err := uploads.AddUploadingImage(ctx, abandoned, newID(), "fixture.png", key); err != nil {
 		t.Fatal(err)
